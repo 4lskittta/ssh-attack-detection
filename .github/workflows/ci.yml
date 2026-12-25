@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -v
+      - run: python scripts/make_sample_data.py data/sample
+      - run: python -m ml.train data/sample
+
+  # Start the real containers, log in to the honeypot, and look for the rows.
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLICKHOUSE_PASSWORD: ci-only
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -qy sshpass
+      - run: docker compose up -d --build
+      - run: scripts/check_pipeline.sh
+      - run: scripts/export_logins.sh data/mine && grep -q root data/mine/login_attempts.csv && head -3 data/mine/login_attempts.csv
+      - if: failure()
+        run: docker compose ps -a && docker compose logs --tail 80

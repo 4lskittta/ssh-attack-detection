@@ -1,0 +1,49 @@
+services:
+  cowrie:
+    image: cowrie/cowrie:latest
+    ports:
+      - "2222:2222"  # SSH
+      - "2223:2223"  # Telnet
+    volumes:
+      - ./honeypot/cowrie.cfg:/cowrie/cowrie-git/etc/cowrie.cfg:ro
+      - cowrie_logs:/cowrie/cowrie-git/var/log/cowrie
+    restart: unless-stopped
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    ports:
+      - "127.0.0.1:8123:8123"  # not reachable from outside the host
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    environment:
+      CLICKHOUSE_DB: ssh_guard
+      CLICKHOUSE_USER: collector
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it in .env}
+    healthcheck:
+      # "--host clickhouse" fails until the schema is loaded, because the temporary
+      # server used during setup only listens on localhost.
+      test: ["CMD", "clickhouse-client", "--host", "clickhouse", "--user", "collector",
+             "--password", "${CLICKHOUSE_PASSWORD}", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  collector:
+    build: ./collector
+    volumes:
+      - cowrie_logs:/cowrie_logs:ro
+      - ./config/collector.yaml:/app/config.yaml:ro
+    environment:
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_DB: ssh_guard
+      CLICKHOUSE_USER: collector
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set it in .env}
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  clickhouse_data:
+  cowrie_logs:
