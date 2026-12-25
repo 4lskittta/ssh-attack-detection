@@ -47,7 +47,7 @@ def evaluate(df: pd.DataFrame, weighted: bool, use_outcome: bool) -> dict:
     predicted = model.predict(scaler.transform(X_test))
 
     return {
-        'features': 'all' if use_outcome else 'no login outcome',
+        'features': 'all' if use_outcome else 'no success/failure',
         'class weights': 'yes' if weighted else 'no',
         'accuracy': accuracy_score(y_test, predicted),
         'precision': precision_score(y_test, predicted, zero_division=0),
